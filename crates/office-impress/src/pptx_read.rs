@@ -342,7 +342,7 @@ fn relationship_id(e: &BytesStart<'_>, reader: &NsReader<&[u8]>) -> Result<Strin
         .ok_or_else(|| parse_error("missing slide relationship id"))
 }
 
-fn parse_slide_ids(xml: &str) -> Result<Vec<String>, PptxError> {
+pub(super) fn parse_slide_ids(xml: &str) -> Result<Vec<String>, PptxError> {
     let mut ids = Vec::new();
     let mut slide_ids = HashSet::new();
     let mut relation_ids = HashSet::new();
