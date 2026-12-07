@@ -79,6 +79,8 @@ pub struct ViewerApp {
     content: Content,
     file_name: String,
     error: Option<String>,
+    /// Content that could not be shown for the open file.
+    notices: Vec<String>,
     zoom: f32,
     loading: bool,
     /// Opens the platform file picker; `None` where unsupported.
@@ -94,6 +96,7 @@ impl ViewerApp {
             content: Content::Welcome,
             file_name: String::new(),
             error: None,
+            notices: Vec::new(),
             zoom: 1.0,
             loading: false,
             picker: None,
@@ -112,10 +115,11 @@ impl ViewerApp {
 
     pub fn open_bytes(&mut self, name: &str, bytes: Vec<u8>) {
         match load(name, bytes) {
-            Ok(content) => {
+            Ok((content, notices)) => {
                 self.content = content;
                 self.file_name = name.to_string();
                 self.error = None;
+                self.notices = notices;
             }
             Err(err) => self.error = Some(format!("{name}: {err}")),
         }
@@ -184,18 +188,21 @@ impl ViewerApp {
                     self.content = sample_writer();
                     self.file_name = "sample (Writer)".into();
                     self.error = None;
+                    self.notices.clear();
                     ui.close();
                 }
                 if ui.button("Calc workbook").clicked() {
                     self.content = Content::Calc(Box::new(sample_workbook()));
                     self.file_name = "sample (Calc)".into();
                     self.error = None;
+                    self.notices.clear();
                     ui.close();
                 }
                 if ui.button("Impress presentation").clicked() {
                     self.content = impress_content(Presentation::demo());
                     self.file_name = "sample (Impress)".into();
                     self.error = None;
+                    self.notices.clear();
                     ui.close();
                 }
             });
@@ -219,6 +226,18 @@ impl ViewerApp {
         });
         if let Some(err) = &self.error {
             ui.colored_label(Color32::from_rgb(0xC0, 0x30, 0x30), format!("⚠ {err}"));
+        }
+        if !self.notices.is_empty() {
+            egui::CollapsingHeader::new(format!(
+                "Some content is not shown ({})",
+                self.notices.len()
+            ))
+            .id_salt("viewer_notices")
+            .show(ui, |ui| {
+                for notice in &self.notices {
+                    ui.weak(notice);
+                }
+            });
         }
     }
 }
@@ -315,7 +334,21 @@ fn welcome(ui: &mut egui::Ui, has_picker: bool) {
 
 // ---------------------------------------------------------------- loading
 
-fn load(name: &str, bytes: Vec<u8>) -> Result<Content, String> {
+/// Decode a file; the list holds notes about content that is not shown.
+fn load(name: &str, bytes: Vec<u8>) -> Result<(Content, Vec<String>), String> {
+    let content = match load_content(name, bytes)? {
+        Loaded::Plain(content) => (content, Vec::new()),
+        Loaded::WithNotices(content, notices) => (content, notices),
+    };
+    Ok(content)
+}
+
+enum Loaded {
+    Plain(Content),
+    WithNotices(Content, Vec<String>),
+}
+
+fn load_content(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
     let lower = name.to_lowercase();
     let ext = lower.rsplit('.').next().unwrap_or("");
     let writer = |format: &dyn DocumentFormat, bytes: &[u8]| {
@@ -327,7 +360,7 @@ fn load(name: &str, bytes: Vec<u8>) -> Result<Content, String> {
             })
             .map_err(|e| e.to_string())
     };
-    match ext {
+    let content = match ext {
         "docx" => writer(&office_format::DocxFormat, &bytes),
         "odt" => writer(&office_format::OdtFormat, &bytes),
         "json" => writer(&office_format::JsonFormat, &bytes),
@@ -341,11 +374,21 @@ fn load(name: &str, bytes: Vec<u8>) -> Result<Content, String> {
                 .map(|wb| Content::Calc(Box::new(wb)))
                 .map_err(|e| e.to_string())
         }
-        "pptx" => office_impress::load_pptx_bytes(&bytes)
-            .map(impress_content)
-            .map_err(|e| e.to_string()),
+        "pptx" => {
+            // The editor's lossless importer first; when it refuses content it
+            // cannot round-trip, fall back to the best-effort viewing reader.
+            return match office_impress::load_pptx_bytes(&bytes) {
+                Ok(presentation) => Ok(Loaded::Plain(impress_content(presentation))),
+                Err(_) => office_impress::load_pptx_bytes_for_viewing(&bytes)
+                    .map(|viewed| {
+                        Loaded::WithNotices(impress_content(viewed.presentation), viewed.warnings)
+                    })
+                    .map_err(|e| e.to_string()),
+            };
+        }
         _ => Err(format!("unsupported file type .{ext}")),
-    }
+    };
+    content.map(Loaded::Plain)
 }
 
 fn impress_content(mut presentation: Presentation) -> Content {
@@ -815,7 +858,7 @@ mod tests {
 
     #[test]
     fn loads_csv_bytes() {
-        let content = load("data.csv", b"a,b\n1,2\n".to_vec()).unwrap();
+        let (content, _) = load("data.csv", b"a,b\n1,2\n".to_vec()).unwrap();
         assert!(matches!(content, Content::Calc(_)));
     }
 }

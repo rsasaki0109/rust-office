@@ -9,6 +9,7 @@ mod pptx;
 mod pptx_limits;
 mod pptx_objects;
 mod pptx_read;
+mod pptx_view;
 mod theme;
 
 pub use json::{
@@ -18,6 +19,7 @@ pub use model::{Presentation, Slide, TextBox, SLIDE_HEIGHT_PT, SLIDE_WIDTH_PT};
 pub use objects::{decode_image, Bounds, ObjectKind, ShapeKind, SlideObject};
 pub use pptx::{write_pptx_bytes, write_pptx_path, PptxError};
 pub use pptx_read::{load_pptx_bytes, load_pptx_path};
+pub use pptx_view::{load_pptx_bytes_for_viewing, ViewedPresentation};
 pub use theme::Theme;
 
 #[cfg(test)]
