@@ -4,10 +4,13 @@
 //! Content that exceeds one page flows onto additional A4 pages.
 
 mod images;
+#[cfg(feature = "pdf")]
 mod layout_pdf;
+#[cfg(feature = "pdf")]
 mod slide_pdf;
 mod slides;
 
+#[cfg(feature = "pdf")]
 pub use slide_pdf::{presentation_pdf_bytes, write_presentation_pdf_path, SLIDE_PDF_DPI};
 pub use slides::SlideTextures;
 
@@ -29,6 +32,7 @@ pub use images::{
     decode_color_image, ensure_image_textures, fit_display_size, image_from_path_fitted,
     load_image_bytes, probe_pixel_size,
 };
+#[cfg(feature = "pdf")]
 pub use layout_pdf::{
     document_layout_to_pdf_bytes, document_to_layout_pdf_bytes, write_document_layout_pdf_path,
 };

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rust-office viewer</title>
+  <meta name="description" content="View DOCX, ODT, XLSX, ODS, CSV and PPTX files in your browser with rust-office (Rust + WebAssembly). Files never leave your device.">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #e8eaed; }
+    canvas#the_canvas_id { display: block; position: absolute; inset: 0; width: 100%; height: 100%; outline: none; }
+    #loading_text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; font: 16px system-ui, sans-serif; color: #444; text-align: center; }
+  </style>
+</head>
+<body>
+  <canvas id="the_canvas_id"></canvas>
+  <div id="loading_text"><p>Loading rust-office viewer…</p></div>
+  <noscript>This viewer needs JavaScript and WebAssembly.</noscript>
+  <script type="module">
+    import init from "./office_web.js";
+    init({ module_or_path: "./office_web_bg.wasm" }).catch((err) => {
+      document.getElementById("loading_text").innerHTML =
+        "<p>The viewer failed to load.</p><p>" + String(err) + "</p>";
+    });
+  </script>
+</body>
+</html>

@@ -6,6 +6,11 @@ license.workspace = true
 description = "Document serialization (JSON + ODT) for rust-office"
 rust-version.workspace = true
 
+[features]
+default = ["pdf"]
+# PDF export (printpdf). Disabled for the wasm web viewer.
+pdf = ["dep:printpdf"]
+
 [dependencies]
 office-core = { workspace = true }
 serde = { workspace = true }
@@ -13,7 +18,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 zip = { workspace = true }
 quick-xml = { workspace = true }
-printpdf = { workspace = true }
+printpdf = { workspace = true, optional = true }
 
 [dev-dependencies]
 image = { workspace = true }

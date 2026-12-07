@@ -6,11 +6,16 @@ license.workspace = true
 description = "Page layout and text measurement helpers for rust-office"
 rust-version.workspace = true
 
+[features]
+default = ["pdf"]
+# PDF export (printpdf). Disabled for the wasm web viewer.
+pdf = ["dep:printpdf"]
+
 [dependencies]
 office-core = { workspace = true }
 egui = { workspace = true }
 image = { workspace = true }
-printpdf = { workspace = true }
+printpdf = { workspace = true, optional = true }
 office-impress = { workspace = true }
 
 [dev-dependencies]

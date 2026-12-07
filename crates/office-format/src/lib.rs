@@ -8,6 +8,7 @@
 mod docx;
 mod odt;
 mod limits;
+#[cfg(feature = "pdf")]
 mod pdf;
 
 use std::fs;
@@ -21,6 +22,7 @@ pub use docx::{build_document_xml, parse_document_parts, parse_document_xml, Doc
 pub use odt::{
     apply_styles_xml, build_content_xml, parse_content_xml, parse_master_header_footer, OdtFormat,
 };
+#[cfg(feature = "pdf")]
 pub use pdf::{document_to_pdf_bytes, write_document_pdf_path, PdfError};
 
 #[derive(Debug, Error)]

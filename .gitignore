@@ -6,3 +6,4 @@
 *.roffice.json
 !crates/office-format/tests/fixtures/json/*.roffice.json
 .cursor/
+/crates/office-web/dist/
