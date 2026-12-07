@@ -3,6 +3,7 @@
 //! Measurement uses egui fonts so the UI canvas and hit-testing stay in sync.
 //! Content that exceeds one page flows onto additional A4 pages.
 
+mod deck_view;
 mod images;
 #[cfg(feature = "pdf")]
 mod layout_pdf;
@@ -12,6 +13,7 @@ mod slides;
 
 #[cfg(feature = "pdf")]
 pub use slide_pdf::{presentation_pdf_bytes, write_presentation_pdf_path, SLIDE_PDF_DPI};
+pub use deck_view::{paint_view_slide, DeckTextures};
 pub use slides::SlideTextures;
 
 #[cfg(test)]
