@@ -37,6 +37,17 @@ pub fn load_xlsx_path(path: &Path) -> Result<Workbook, XlsxError> {
     let mut bytes = Vec::new();
     file.take(xlsx_limits::MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)?;
+    load_xlsx_bytes(bytes)
+}
+
+/// Load a workbook from in-memory `.xlsx` / `.xlsm` / `.xls` / `.ods` bytes
+/// (used by the web viewer, which has no filesystem).
+pub fn load_xlsx_bytes(bytes: Vec<u8>) -> Result<Workbook, XlsxError> {
+    if bytes.len() as u64 > xlsx_limits::MAX_FILE_BYTES {
+        return Err(xlsx_limits::error(
+            "Spreadsheet exceeds the 64 MiB file limit",
+        ));
+    }
     let is_xlsx = xlsx_limits::package(&bytes)?;
     if !bytes.starts_with(b"PK") { crate::legacy_limits::xls(&bytes)?; }
     let cursor = Cursor::new(bytes.as_slice());

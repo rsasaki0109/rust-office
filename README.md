@@ -27,6 +27,13 @@ documented MVP subset rather than full compatibility.
 behavior, not full Office compatibility. Linux is the validated platform;
 Windows/macOS runtime, Japanese IME and accessibility acceptance remain pending.
 
+## Web viewer
+
+A read-only browser viewer (WebAssembly) is published to GitHub Pages:
+**https://rsasaki0109.github.io/rust-office/** — drag and drop a `.docx`, `.odt`,
+`.xlsx`, `.ods`, `.csv` or `.pptx` file onto the page. Files stay in your browser.
+See [crates/office-web](crates/office-web/README.md).
+
 ## Quick start
 
 Install Rust through [rustup](https://rustup.rs/). The repository pins Rust 1.99.0.

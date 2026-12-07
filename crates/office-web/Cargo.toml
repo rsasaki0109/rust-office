@@ -1,0 +1,48 @@
+[package]
+name = "office-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Read-only browser viewer for rust-office (Writer / Calc / Impress), built for WebAssembly"
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "rust-office-viewer"
+path = "src/main.rs"
+
+[dependencies]
+office-core = { workspace = true }
+office-calc = { workspace = true }
+office-impress = { workspace = true }
+office-format = { path = "../office-format", default-features = false }
+office-render = { path = "../office-render", default-features = false }
+egui = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.36", default-features = false, features = ["default_fonts", "glow"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "Location",
+    "Response",
+    "UrlSearchParams",
+    "Window",
+] }

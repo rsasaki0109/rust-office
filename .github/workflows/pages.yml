@@ -1,0 +1,67 @@
+name: Web viewer (GitHub Pages)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build wasm viewer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.0"
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-bindgen CLI (matching Cargo.lock)
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/version = |"/, ""); print}' Cargo.lock)
+          echo "wasm-bindgen $version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - name: Install Japanese fallback font
+        run: sudo apt-get update && sudo apt-get install -y fonts-ipafont-gothic
+
+      - name: Build viewer
+        env:
+          CJK_FONT: /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf
+        run: crates/office-web/build-web.sh
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: crates/office-web/dist
+
+  deploy:
+    name: deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
