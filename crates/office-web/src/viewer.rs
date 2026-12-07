@@ -14,9 +14,10 @@ use office_core::{
     Paragraph, Run, Selection, Table, TextStyle,
 };
 use office_format::DocumentFormat;
-use office_impress::{Presentation, SLIDE_HEIGHT_PT, SLIDE_WIDTH_PT};
+use office_impress::{Presentation, ViewDeck};
 use office_render::{
-    document_canvas_size, ensure_image_textures, layout_document, paint_document, SlideTextures,
+    document_canvas_size, ensure_image_textures, layout_document, paint_document, paint_view_slide,
+    DeckTextures,
 };
 
 /// File extensions the viewer can open, for the browser file picker.
@@ -68,9 +69,9 @@ enum Content {
     },
     Calc(Box<Workbook>),
     Impress {
-        presentation: Box<Presentation>,
-        main: SlideTextures,
-        thumbs: Vec<SlideTextures>,
+        deck: Box<ViewDeck>,
+        active: usize,
+        textures: DeckTextures,
     },
 }
 
@@ -199,7 +200,8 @@ impl ViewerApp {
                     ui.close();
                 }
                 if ui.button("Impress presentation").clicked() {
-                    self.content = impress_content(Presentation::demo());
+                    self.content =
+                        impress_content(ViewDeck::from_presentation(&Presentation::demo()));
                     self.file_name = "sample (Impress)".into();
                     self.error = None;
                     self.notices.clear();
@@ -266,10 +268,10 @@ impl eframe::App for ViewerApp {
             }
             Content::Calc(workbook) => calc_view(ui, workbook, zoom),
             Content::Impress {
-                presentation,
-                main,
-                thumbs,
-            } => impress_view(ui, presentation, main, thumbs),
+                deck,
+                active,
+                textures,
+            } => impress_view(ui, deck, active, textures),
         }
         drop_overlay(&ctx);
     }
@@ -375,15 +377,16 @@ fn load_content(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
                 .map_err(|e| e.to_string())
         }
         "pptx" => {
-            // The editor's lossless importer first; when it refuses content it
-            // cannot round-trip, fall back to the best-effort viewing reader.
-            return match office_impress::load_pptx_bytes(&bytes) {
-                Ok(presentation) => Ok(Loaded::Plain(impress_content(presentation))),
-                Err(_) => office_impress::load_pptx_bytes_for_viewing(&bytes)
-                    .map(|viewed| {
-                        Loaded::WithNotices(impress_content(viewed.presentation), viewed.warnings)
-                    })
-                    .map_err(|e| e.to_string()),
+            // The viewing reader keeps layout, charts and tables; the editor's
+            // stricter importer is only a fallback if it cannot read the file.
+            return match office_impress::load_pptx_bytes_for_viewing(&bytes) {
+                Ok(mut deck) => {
+                    let warnings = std::mem::take(&mut deck.warnings);
+                    Ok(Loaded::WithNotices(impress_content(deck), warnings))
+                }
+                Err(err) => office_impress::load_pptx_bytes(&bytes)
+                    .map(|p| Loaded::Plain(impress_content(ViewDeck::from_presentation(&p))))
+                    .map_err(|_| err.to_string()),
             };
         }
         _ => Err(format!("unsupported file type .{ext}")),
@@ -391,18 +394,14 @@ fn load_content(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
     content.map(Loaded::Plain)
 }
 
-fn impress_content(mut presentation: Presentation) -> Content {
-    if presentation.slides.is_empty() {
-        presentation.slides.push(office_impress::Slide::blank());
+fn impress_content(mut deck: ViewDeck) -> Content {
+    if deck.slides.is_empty() {
+        deck.slides.push(office_impress::ViewSlide::default());
     }
-    presentation.active = presentation.active.min(presentation.slides.len() - 1);
-    let thumbs = (0..presentation.slides.len())
-        .map(|_| SlideTextures::default())
-        .collect();
     Content::Impress {
-        presentation: Box::new(presentation),
-        main: SlideTextures::default(),
-        thumbs,
+        deck: Box::new(deck),
+        active: 0,
+        textures: DeckTextures::default(),
     }
 }
 
@@ -621,12 +620,12 @@ fn header_cell(painter: &egui::Painter, rect: Rect, text: &str, font: &FontId) {
 
 fn impress_view(
     ui: &mut egui::Ui,
-    presentation: &mut Presentation,
-    main: &mut SlideTextures,
-    thumbs: &mut [SlideTextures],
+    deck: &ViewDeck,
+    active: &mut usize,
+    textures: &mut DeckTextures,
 ) {
-    let count = presentation.slides.len();
-    let (prev, next) = ui.input(|i| {
+    let count = deck.slides.len();
+    let (prev, next, home, end) = ui.input(|i| {
         (
             i.key_pressed(egui::Key::ArrowLeft)
                 || i.key_pressed(egui::Key::ArrowUp)
@@ -635,15 +634,25 @@ fn impress_view(
                 || i.key_pressed(egui::Key::ArrowDown)
                 || i.key_pressed(egui::Key::PageDown)
                 || i.key_pressed(egui::Key::Space),
+            i.key_pressed(egui::Key::Home),
+            i.key_pressed(egui::Key::End),
         )
     });
-    if prev && presentation.active > 0 {
-        presentation.active -= 1;
+    let before = *active;
+    if prev && *active > 0 {
+        *active -= 1;
     }
-    if next && presentation.active + 1 < count {
-        presentation.active += 1;
+    if next && *active + 1 < count {
+        *active += 1;
     }
-    let aspect = SLIDE_HEIGHT_PT / SLIDE_WIDTH_PT;
+    if home {
+        *active = 0;
+    }
+    if end {
+        *active = count - 1;
+    }
+    let keyboard_moved = *active != before;
+    let aspect = deck.height_pt / deck.width_pt.max(1.0);
 
     egui::Panel::left("viewer_slide_list")
         .resizable(true)
@@ -652,19 +661,14 @@ fn impress_view(
             ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for (index, thumb) in thumbs.iter_mut().enumerate() {
+                    for (index, slide) in deck.slides.iter().enumerate() {
                         let width = ui.available_width() - 8.0;
                         ui.label(format!("{}", index + 1));
                         let (rect, response) = ui
                             .allocate_exact_size(Vec2::new(width, width * aspect), Sense::click());
                         if ui.is_rect_visible(rect) {
-                            let _ = thumb.paint(
-                                ui,
-                                rect,
-                                &presentation.slides[index],
-                                &presentation.theme,
-                            );
-                            let stroke = if index == presentation.active {
+                            paint_view_slide(ui, rect, deck, slide, textures);
+                            let stroke = if index == *active {
                                 Stroke::new(3.0, Color32::from_rgb(0x1A, 0x73, 0xE8))
                             } else {
                                 Stroke::new(1.0, GRID_LINE)
@@ -672,8 +676,11 @@ fn impress_view(
                             ui.painter()
                                 .rect_stroke(rect, 2.0, stroke, StrokeKind::Outside);
                         }
+                        if keyboard_moved && index == *active {
+                            ui.scroll_to_rect(rect, None);
+                        }
                         if response.clicked() {
-                            presentation.active = index;
+                            *active = index;
                         }
                         ui.add_space(6.0);
                     }
@@ -683,24 +690,26 @@ fn impress_view(
     egui::Panel::bottom("viewer_slide_nav").show(ui, |ui| {
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(presentation.active > 0, egui::Button::new("◀ Prev"))
+                .add_enabled(*active > 0, egui::Button::new("◀ Prev"))
                 .clicked()
             {
-                presentation.active -= 1;
+                *active -= 1;
             }
-            ui.label(format!("Slide {} / {}", presentation.active + 1, count));
+            ui.label(format!("Slide {} / {}", *active + 1, count));
             if ui
-                .add_enabled(presentation.active + 1 < count, egui::Button::new("Next ▶"))
+                .add_enabled(*active + 1 < count, egui::Button::new("Next ▶"))
                 .clicked()
             {
-                presentation.active += 1;
+                *active += 1;
             }
         });
-        let notes = &presentation.slides[presentation.active].notes;
+        let notes = &deck.slides[*active].notes;
         if !notes.trim().is_empty() {
             ui.separator();
             ui.weak("Speaker notes");
-            ui.label(notes);
+            ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                ui.label(notes);
+            });
         }
     });
 
@@ -715,14 +724,7 @@ fn impress_view(
                 0.0,
                 Color32::from_black_alpha(40),
             );
-            if let Err(err) = main.paint(
-                ui,
-                rect,
-                &presentation.slides[presentation.active],
-                &presentation.theme,
-            ) {
-                ui.colored_label(Color32::RED, err);
-            }
+            paint_view_slide(ui, rect, deck, &deck.slides[*active], textures);
         });
 }
 
@@ -846,7 +848,7 @@ mod tests {
         let wb = sample_workbook();
         assert_eq!(wb.display(0, CellAddr::new(3, 5)), "946");
         assert!(matches!(
-            impress_content(Presentation::demo()),
+            impress_content(ViewDeck::from_presentation(&Presentation::demo())),
             Content::Impress { .. }
         ));
     }
